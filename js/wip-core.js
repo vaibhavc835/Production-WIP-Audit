@@ -401,6 +401,7 @@ const store = {
 };
 
 export async function logout() {
+  try { Object.keys(sessionStorage).filter((k) => k.startsWith('wipProfile:')).forEach((k) => sessionStorage.removeItem(k)); } catch { /* ignore */ }
   try { await signOut(auth); } catch { /* ignore */ }
   location.replace('index.html');
 }
@@ -451,9 +452,26 @@ export async function startPage({ active, adminOnly = false, title }) {
   if (['inventory', 'issue', 'improvement', 'audit', 'dashboard', 'admin'].includes(active)) getMaster().catch(() => null);
 
   let profile;
+  const pkey = 'wipProfile:' + user.uid;
+  let cached = null;
+  try { cached = JSON.parse(store.get(pkey) || 'null'); } catch { cached = null; }
   try {
-    const snap = await getDoc(doc(db, 'users', user.uid));
-    profile = snap.exists() ? snap.data() : null;
+    if (cached && cached.active !== false) {
+      // Pages after the first open instantly from the saved profile; the database copy is checked in the background
+      profile = cached;
+      lap.cached = true;
+      getDoc(doc(db, 'users', user.uid)).then((snap) => {
+        const fresh = snap.exists() ? snap.data() : null;
+        const same = fresh && JSON.stringify(fresh) === JSON.stringify(cached);
+        if (same) return;
+        if (fresh) store.set(pkey, JSON.stringify(fresh)); else { try { sessionStorage.removeItem(pkey); } catch { /* ignore */ } }
+        location.reload(); // access changed (role, pages, departments, switched off): reopen with the new profile
+      }).catch(() => { /* offline: keep the saved profile */ });
+    } else {
+      const snap = await getDoc(doc(db, 'users', user.uid));
+      profile = snap.exists() ? snap.data() : null;
+      if (profile) store.set(pkey, JSON.stringify(profile));
+    }
   } catch (e) {
     return screen({
       title: 'Could not open your account',
@@ -505,7 +523,7 @@ export async function startPage({ active, adminOnly = false, title }) {
   };
   ctx.main = renderShell(ctx, active, title || (NAV.find((n) => n.key === active)?.label ?? ''));
   // Open the browser console to see where the time goes: sign-in check, profile, then the page's own data
-  console.info(`[WIP load] ${active}: sign-in check ${lap.auth} ms, profile ${lap.profile} ms, page shown at ${Math.round(performance.now())} ms`);
+  console.info(`[WIP load] ${active}: sign-in check ${lap.auth} ms, profile ${lap.profile} ms${lap.cached ? ' (saved copy)' : ''}, page shown at ${Math.round(performance.now())} ms`);
   ctx.t0 = t0;
   return ctx;
 }
