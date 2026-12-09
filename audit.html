@@ -69,6 +69,10 @@
   .aud .kp .k{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;border-left:5px solid #cbd5e1}
   .aud .kp .k small{display:block;color:var(--muted);font-weight:600;font-size:12px}.aud .kp .k b{font-size:26px;font-variant-numeric:tabular-nums}
   .aud .kp .k.good{border-left-color:#16a34a}.aud .kp .k.mid{border-left-color:#d97706}.aud .kp .k.low{border-left-color:#dc2626}
+.aud .gchips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px}
+  .aud .gchip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:7px 14px;font-weight:650;font-size:13.5px;color:#334155;cursor:pointer;white-space:nowrap}
+  .aud .gchip[aria-pressed=true]{background:#0b1220;border-color:#0b1220;color:#fff}
+  .aud h3.gh{font-size:14.5px;margin:16px 0 8px;color:#334155}.aud .forms+.gh{margin-top:20px}
   .aud .sbar{margin:0 0 12px}.aud .sbar input{max-width:360px}
   .aud .fcard{border-top:1px solid var(--line);border-left:6px solid var(--navy);gap:8px;transition:transform .12s,box-shadow .12s}.aud .fcard:hover{transform:translateY(-2px)}
   .aud .fcard .ft{display:flex;align-items:center;gap:8px}.aud .fcard .fic{width:32px;height:32px;border-radius:9px;background:#e0f2fe;color:#075985;display:grid;place-items:center}.aud .fcard .fic svg{width:18px;height:18px}
@@ -111,12 +115,13 @@
   const scoreTone = (v) => (v == null ? 'na' : v >= 90 ? 'good' : v >= 70 ? 'mid' : 'low');
   const ring = (v, size = 46) => `<span class="ring ${scoreTone(v)}" style="--p:${v == null ? 0 : v};width:${size}px;height:${size}px"><b>${v == null ? '–' : v + '%'}</b></span>`;
   const todayKey = () => dayKeyOf(new Date());
-  let LF = { q: '', mine: false, form: '' };
+  let LF = { q: '', mine: false, form: '', group: 'All' };
   async function showList() {
     root.innerHTML = `<div class="page-head"><div><h1>Audit</h1><p class="sub">Pick a form, fill it in on the shop floor and submit. Your name, the date and the time are recorded for you.</p></div>
       ${ctx.isAdmin ? '<a class="btn btn-ghost" href="admin.html#auditforms">Manage audit forms</a>' : ''}</div>
       <div class="kp" id="kp"></div>
       <div class="sbar"><input id="fq" type="search" placeholder="Search audit forms" aria-label="Search audit forms" value="${esc(LF.q)}"></div>
+      <div class="gchips" id="gc"></div>
       <div class="forms" id="fl"></div>
       <h2 class="sec">Audit results</h2>
       <div class="tabs2"><button type="button" data-m="0" class="${LF.mine ? '' : 'on'}">Everyone</button><button type="button" data-m="1" class="${LF.mine ? 'on' : ''}">My audits</button></div>
@@ -130,7 +135,15 @@
       .map(([l, v, t]) => `<div class="k ${t}"><small>${l}</small><b>${v}</b></div>`).join('');
     const lastOf = (id) => rows.find((r) => r.formId === id);
     const drawForms = () => {
-      const q = LF.q.toLowerCase(), list = forms.filter((f) => !q || (f.title + ' ' + (f.description || '') + ' ' + (f.formNo || '')).toLowerCase().includes(q));
+      const groups = [...new Set(forms.map((f) => clean(f.group)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      const hasOther = forms.some((f) => !clean(f.group));
+      if (LF.group !== 'All' && LF.group !== 'Other' && !groups.includes(LF.group)) LF.group = 'All';
+      const gc = root.querySelector('#gc');
+      gc.style.display = groups.length ? '' : 'none';
+      gc.innerHTML = [['All', 'All (' + forms.length + ')'], ...groups.map((g) => [g, g]), ...(groups.length && hasOther ? [['Other', 'Other']] : [])]
+        .map(([g, l]) => `<button type="button" class="gchip" data-g="${esc(g)}" aria-pressed="${LF.group === g}">${esc(l)}</button>`).join('');
+      gc.querySelectorAll('.gchip').forEach((b) => { b.onclick = () => { LF.group = b.dataset.g; drawForms(); }; });
+      const q = LF.q.toLowerCase(), list = forms.filter((f) => (LF.group === 'All' || (LF.group === 'Other' ? !clean(f.group) : clean(f.group) === LF.group)) && (!q || (f.title + ' ' + (f.description || '') + ' ' + (f.formNo || '')).toLowerCase().includes(q)));
       root.querySelector('#fl').innerHTML = list.length ? list.map((f) => { const l = lastOf(f.id), n = f.kind === 'sheet' ? (f.rowMode === 'free' ? 'Checksheet · add rows as you go' : 'Checksheet · ' + (f.rows || []).filter((x) => !x.g).length + ' check points') : (f.points || []).length + ' audit points';
         return `<button type="button" class="fcard" data-id="${esc(f.id)}"><span class="ft"><span class="fic">${icon('clipboard')}</span><span class="fk">${f.kind === 'sheet' ? 'Checksheet' : 'Audit'}</span></span><b>${esc(f.title)}</b>
           ${f.description ? `<span class="fd">${esc(f.description)}</span>` : ''}<span class="fm">${esc(n)}${f.formNo ? ' · ' + esc(f.formNo) : ''}</span>

@@ -28,7 +28,7 @@
 <script type="module">
   import {
     startPage, icon, esc, toast, openModal, confirmBox, friendlyError, DEPARTMENTS,
-    listUsers, updateUser, createUser,
+    listUsers, updateUser, createUser, deleteUserPermanently,
     listStations, stationId, saveStation, deleteStation, writeStations,
     getAdminMessage, setAdminMessage, DEFAULT_ADMIN_MESSAGE,
     listInventoryChecks, getInventoryCheck, updateInventoryCheck, deleteInventoryCheck,
@@ -226,6 +226,7 @@
           ${me || (!u.mustChangePassword && !STORE_PASSWORDS_FOR_TESTING) ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-p="${esc(u.uid)}">Temp password</button>`}
           ${me ? '' : `<button type="button" class="btn btn-ghost btn-sm" data-r="${esc(u.uid)}">Reset password</button>`}
           ${me ? '' : `<button type="button" class="btn btn-sm ${off ? 'btn-ghost' : 'btn-danger'}" data-t="${esc(u.uid)}">${off ? 'Activate' : 'Deactivate'}</button>`}
+          ${me ? '' : `<button type="button" class="btn btn-danger btn-sm" data-x="${esc(u.uid)}" title="Delete this user permanently">${icon('trash')}<span>Delete</span></button>`}
         </div></td></tr>`;
     }).join('') || `<tr><td colspan="11"><div class="empty">${state.users.length ? 'No users match these filters.' : 'No users yet. Add one, or import your Excel file.'}</div></td></tr>`;
     panel.querySelector('#uNote').textContent = `Showing ${list.length} of ${state.users.length} users`;
@@ -233,6 +234,32 @@
     tb.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => showTemp(state.users.find((u) => u.uid === b.dataset.p)); });
     tb.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => resetPassword(state.users.find((u) => u.uid === b.dataset.r)); });
     tb.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => toggleUser(state.users.find((u) => u.uid === b.dataset.t)); });
+    tb.querySelectorAll('[data-x]').forEach((b) => { b.onclick = () => deleteUserDialog(state.users.find((u) => u.uid === b.dataset.x)); });
+  }
+
+  function deleteUserDialog(u) {
+    openModal({
+      title: 'Delete user permanently',
+      html: `<p style="margin:0 0 10px"><b>${esc(u.name)}</b> (${esc(u.employeeId)}) will be deleted for good. This cannot be undone. Their audits and records stay, but they can no longer sign in.</p>
+        <label class="l" for="delPw">Your admin password</label>
+        <input id="delPw" type="password" autocomplete="current-password" placeholder="Type your own password to confirm">
+        <p id="delErr" role="alert" style="color:#b91c1c;margin:8px 0 0;min-height:1.2em"></p>`,
+      actions: [
+        { label: 'Cancel', kind: 'ghost', onClick: (m) => m.close() },
+        { label: 'Delete permanently', kind: 'danger', onClick: async (m, btn) => {
+          const pw = m.el.querySelector('#delPw').value, err = m.el.querySelector('#delErr');
+          err.textContent = '';
+          if (!pw) { err.textContent = 'Enter your admin password.'; return; }
+          btn.disabled = true;
+          try {
+            await deleteUserPermanently(u.uid, pw);
+            state.users = state.users.filter((x) => x.uid !== u.uid);
+            state.users.forEach((x) => { if (x.reportsTo === u.uid) x.reportsTo = ''; });
+            m.close(); drawUsers(); toast('User deleted permanently.');
+          } catch (e) { err.textContent = e.code === 'wip/bad-admin-password' || e.message ? e.message : friendlyError(e); btn.disabled = false; }
+        } }
+      ]
+    });
   }
 
   async function showTemp(u) {
