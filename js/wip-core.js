@@ -458,19 +458,20 @@ export async function startPage({ active, adminOnly = false, title }) {
   try {
     if (cached && cached.active !== false) {
       // Pages after the first open instantly from the saved profile; the database copy is checked in the background
-      profile = cached;
+      profile = { ...cached };   // own copy: pages may add fields to the profile, the saved original must stay as it was
       lap.cached = true;
+      const KEYS = ['role', 'active', 'pages', 'departments', 'level', 'scopeDept', 'scopeLine', 'scopeStation', 'canExport', 'reportsTo', 'name', 'employeeId'];
+      const sig = (o) => JSON.stringify(KEYS.map((k) => o?.[k] ?? null));
+      // Checked in the background. This page never reloads itself: a change is saved for the next page that opens.
       getDoc(doc(db, 'users', user.uid)).then((snap) => {
         const fresh = snap.exists() ? snap.data() : null;
-        const same = fresh && JSON.stringify(fresh) === JSON.stringify(cached);
-        if (same) return;
-        if (fresh) store.set(pkey, JSON.stringify(fresh)); else { try { sessionStorage.removeItem(pkey); } catch { /* ignore */ } }
-        location.reload(); // access changed (role, pages, departments, switched off): reopen with the new profile
+        if (!fresh || fresh.active === false) { try { sessionStorage.removeItem(pkey); } catch { /* ignore */ } logout(); return; }   // account removed or switched off: sign out once
+        if (sig(fresh) !== sig(cached)) store.set(pkey, JSON.stringify(JSON.parse(JSON.stringify(fresh))));
       }).catch(() => { /* offline: keep the saved profile */ });
     } else {
       const snap = await getDoc(doc(db, 'users', user.uid));
       profile = snap.exists() ? snap.data() : null;
-      if (profile) store.set(pkey, JSON.stringify(profile));
+      if (profile) { try { store.set(pkey, JSON.stringify(profile)); } catch { /* ignore */ } }
     }
   } catch (e) {
     return screen({
