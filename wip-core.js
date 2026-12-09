@@ -49,7 +49,7 @@ export function hasPage(profile, key) {
 export const DEPARTMENTS = ['All', 'Fabrication', 'Cutting Shop', 'Paint Shop', 'Assembly', 'Quality'];
 
 export const DEFAULT_ADMIN_MESSAGE =
-`This is the real-time monitoring system developed for XX Construction Equipment Pvt. Ltd.
+`This is the real-time monitoring system developed for HD Construction Equipment Pvt. Ltd.
 
 Only authorized persons can access this data.
 
@@ -462,16 +462,11 @@ export async function startPage({ active, adminOnly = false, title }) {
       lap.cached = true;
       const KEYS = ['role', 'active', 'pages', 'departments', 'level', 'scopeDept', 'scopeLine', 'scopeStation', 'canExport', 'reportsTo', 'name', 'employeeId'];
       const sig = (o) => JSON.stringify(KEYS.map((k) => o?.[k] ?? null));
+      // Checked in the background. This page never reloads itself: a change is saved for the next page that opens.
       getDoc(doc(db, 'users', user.uid)).then((snap) => {
         const fresh = snap.exists() ? snap.data() : null;
-        if (fresh && sig(fresh) === sig(cached)) return;       // nothing that affects access changed
-        const plainFresh = fresh ? JSON.parse(JSON.stringify(fresh)) : null;
-        if (plainFresh) store.set(pkey, JSON.stringify(plainFresh)); else { try { sessionStorage.removeItem(pkey); } catch { /* ignore */ } }
-        // reopen once with the new profile; never in a loop
-        let last = 0; try { last = Number(sessionStorage.getItem('wipProfReload') || 0); } catch { /* ignore */ }
-        if (Date.now() - last < 60000) return;
-        try { sessionStorage.setItem('wipProfReload', String(Date.now())); } catch { /* ignore */ }
-        location.reload();
+        if (!fresh || fresh.active === false) { try { sessionStorage.removeItem(pkey); } catch { /* ignore */ } logout(); return; }   // account removed or switched off: sign out once
+        if (sig(fresh) !== sig(cached)) store.set(pkey, JSON.stringify(JSON.parse(JSON.stringify(fresh))));
       }).catch(() => { /* offline: keep the saved profile */ });
     } else {
       const snap = await getDoc(doc(db, 'users', user.uid));
@@ -699,6 +694,24 @@ export function scopeOf(level, { dept = '', line = '', station = '' } = {}) {
 export const scopeLabel = (u) => [u.scopeDept, u.scopeLine, u.scopeStation].filter(Boolean).join(' › ');
 export async function updateUser(uid, data) {
   await updateDoc(doc(db, 'users', uid), { ...data, updatedAt: serverTimestamp() });
+}
+
+// Permanently removes a user's profile. The admin must type their own password again first.
+export async function deleteUserPermanently(uid, adminPassword) {
+  const me = auth.currentUser;
+  if (!me) throw new Error('Please sign in again.');
+  if (uid === me.uid) throw new Error('You cannot delete your own account.');
+  if (!adminPassword) throw new Error('Enter your admin password.');
+  try { await reauthenticateWithCredential(me, EmailAuthProvider.credential(me.email, adminPassword)); }
+  catch (e) { const err = new Error('That admin password is not correct.'); err.code = 'wip/bad-admin-password'; throw err; }
+  const all = await listUsers();
+  const target = all.find((u) => u.uid === uid);
+  if (target?.role === 'admin' && all.filter((u) => u.role === 'admin' && u.active !== false && u.uid !== uid).length === 0) throw new Error('This is the last active admin. It cannot be deleted.');
+  // people who reported to this user are left without a manager
+  for (const u of all.filter((x) => x.reportsTo === uid)) await updateDoc(doc(db, 'users', u.uid), { reportsTo: '', updatedAt: serverTimestamp() });
+  try { await deleteDoc(doc(db, 'tempPasswords', uid)); } catch { /* may not exist */ }
+  await deleteDoc(doc(db, 'users', uid));
+  return true;
 }
 
 let secondary = null;
