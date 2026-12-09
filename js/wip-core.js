@@ -696,6 +696,24 @@ export async function updateUser(uid, data) {
   await updateDoc(doc(db, 'users', uid), { ...data, updatedAt: serverTimestamp() });
 }
 
+// Permanently removes a user's profile. The admin must type their own password again first.
+export async function deleteUserPermanently(uid, adminPassword) {
+  const me = auth.currentUser;
+  if (!me) throw new Error('Please sign in again.');
+  if (uid === me.uid) throw new Error('You cannot delete your own account.');
+  if (!adminPassword) throw new Error('Enter your admin password.');
+  try { await reauthenticateWithCredential(me, EmailAuthProvider.credential(me.email, adminPassword)); }
+  catch (e) { const err = new Error('That admin password is not correct.'); err.code = 'wip/bad-admin-password'; throw err; }
+  const all = await listUsers();
+  const target = all.find((u) => u.uid === uid);
+  if (target?.role === 'admin' && all.filter((u) => u.role === 'admin' && u.active !== false && u.uid !== uid).length === 0) throw new Error('This is the last active admin. It cannot be deleted.');
+  // people who reported to this user are left without a manager
+  for (const u of all.filter((x) => x.reportsTo === uid)) await updateDoc(doc(db, 'users', u.uid), { reportsTo: '', updatedAt: serverTimestamp() });
+  try { await deleteDoc(doc(db, 'tempPasswords', uid)); } catch { /* may not exist */ }
+  await deleteDoc(doc(db, 'users', uid));
+  return true;
+}
+
 let secondary = null;
 // Creates the login with a second app instance so the admin stays signed in.
 export async function createUser({ employeeId, name, password, role = 'user', departments = [], userNo = null, mustChangePassword = true, level = 1, pages = null, reportsTo = '', scopeDept = '', canExport = false, scopeLine = '', scopeStation = '' }) {

@@ -3,7 +3,7 @@
    Admin builder for checksheet-style audit forms (table format with fixed and yellow entry cells).
    Opened from audit-admin.js.
    ===================================================================== */
-import { icon, esc, toast, openModal, friendlyError, saveAuditForm, getMaster, auditPlacesFromMaster } from './wip-core.js';
+import { icon, esc, toast, openModal, friendlyError, saveAuditForm, listAuditForms, getMaster, auditPlacesFromMaster } from './wip-core.js';
 import { COL_TYPES, HDR_TYPES, AUTO_FIELDS, autoOf, isList, normType, clean, renderSheet } from './audit-sheet.js';
 
 const CSS = `
@@ -35,7 +35,7 @@ const uidGen = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36
 export function editSheet(panel, f, { onClose }) {
   if (!document.getElementById('sbx-style')) { const s = document.createElement('style'); s.id = 'sbx-style'; s.textContent = CSS; document.head.appendChild(s); }
   const S = {
-    title: f?.title || '', formNo: f?.formNo || '', description: f?.description || '', active: f?.active !== false, askPlace: f ? f.askPlace !== false : true, theme: f?.theme || 'blue', defaultDept: f?.defaultDept || '', defaultLine: f?.defaultLine || '', auto: autoOf(f),
+    title: f?.title || '', group: f?.group || '', formNo: f?.formNo || '', description: f?.description || '', active: f?.active !== false, askPlace: f ? f.askPlace !== false : true, theme: f?.theme || 'blue', defaultDept: f?.defaultDept || '', defaultLine: f?.defaultLine || '', auto: autoOf(f),
     fields: (f?.headerFields || []).map((x) => ({ ...x })),
     cols: (f?.columns || []).map((x) => ({ ...x })),
     rowMode: f?.rowMode === 'free' ? 'free' : 'fixed', startRows: f?.startRows || 5,
@@ -50,6 +50,7 @@ export function editSheet(panel, f, { onClose }) {
     <div class="sec"><h4>Form details</h4><div class="fg">
       <div class="full"><label class="l" for="s_title">Form title *</label><input id="s_title" maxlength="140" value="${esc(S.title)}" placeholder="For example: Trolley inspection checksheet"></div>
       <div><label class="l" for="s_no">Form number and revision</label><input id="s_no" maxlength="120" value="${esc(S.formNo)}" placeholder="HCEI/FAB/F/056 Rev. 00"></div>
+      <div><label class="l" for="s_grp">Group (tab on the Audit page)</label><input id="s_grp" maxlength="40" list="grpList" value="${esc(S.group)}" placeholder="For example: Safety, Welding, Painting"><datalist id="grpList"></datalist></div>
       <div><label class="l" for="s_desc">Description (shown at the top)</label><input id="s_desc" maxlength="400" value="${esc(S.description)}"></div></div>
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px"><label class="ck" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="s_place" style="width:auto" ${S.askPlace ? 'checked' : ''}> Ask Department and Line at the top</label>
       <label class="ck" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="s_act" style="width:auto" ${S.active ? 'checked' : ''}> Show this form on the Audit page</label></div>
@@ -66,6 +67,8 @@ export function editSheet(panel, f, { onClose }) {
     <div class="err" id="s_err" style="color:#b91c1c;margin-bottom:8px"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn btn-ghost" id="sPrev">Preview</button><button type="button" class="btn btn-ghost" id="sCancel">Cancel</button><button type="button" class="btn btn-primary" id="sSave">Save checksheet</button></div></div>`;
   const $ = (id) => panel.querySelector('#' + id);
+  $('s_grp').oninput = (e) => { S.group = e.target.value; };
+  listAuditForms().then((fs) => { $('grpList').innerHTML = [...new Set(fs.map((x) => clean(x.group)).filter(Boolean))].sort().map((g) => `<option value="${esc(g)}">`).join(''); }).catch(() => {});
   $('s_title').oninput = (e) => { S.title = e.target.value; }; $('s_no').oninput = (e) => { S.formNo = e.target.value; }; $('s_desc').oninput = (e) => { S.description = e.target.value; };
   $('s_place').onchange = (e) => { S.askPlace = e.target.checked; }; $('s_act').onchange = (e) => { S.active = e.target.checked; };
   panel.querySelectorAll('[data-auto]').forEach((el) => { el.onchange = () => { S.auto[el.dataset.auto] = el.checked; }; });
@@ -202,7 +205,7 @@ export function editSheet(panel, f, { onClose }) {
         .filter((r) => r.g ? r.label : Object.values(r.f).some(Boolean));
       if (!rows.some((r) => !r.g)) err('Write at least one row.');
     }
-    return { kind: 'sheet', title, formNo: clean(S.formNo), description: clean(S.description), askPlace: !!S.askPlace, defaultDept: S.defaultDept || '', defaultLine: S.defaultLine || '', theme: S.theme || 'blue', auto: { ...S.auto }, headerFields, columns: cols, rowMode: S.rowMode, startRows: S.startRows, rows, points: [], active: !!S.active };
+    return { kind: 'sheet', title, group: clean(S.group).slice(0, 40), formNo: clean(S.formNo), description: clean(S.description), askPlace: !!S.askPlace, defaultDept: S.defaultDept || '', defaultLine: S.defaultLine || '', theme: S.theme || 'blue', auto: { ...S.auto }, headerFields, columns: cols, rowMode: S.rowMode, startRows: S.startRows, rows, points: [], active: !!S.active };
   }
   $('sPrev').onclick = () => {
     try { const d = build(); const m = openModal({ title: 'Preview', wide: true, html: '<div id="pv"></div>', actions: [{ label: 'Close', kind: 'primary', onClick: (x) => x.close() }] }); renderSheet(m.el.querySelector('#pv'), d, { preview: true, places: PL, ctx: { name: 'you' } }); }

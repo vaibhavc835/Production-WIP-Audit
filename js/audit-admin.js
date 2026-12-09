@@ -154,6 +154,7 @@ export async function renderAuditAdmin(panel, ctx) {
     if (!points.length) points = [{ point: '', criteria: '' }];
     panel.innerHTML = `<div class="afx pad"><div class="bar" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h3 style="margin:0">${f ? 'Edit audit form' : 'New audit form'}</h3><button type="button" class="btn btn-ghost" id="eBack">← Back to forms</button></div>
       <div class="fg"><div class="full"><label class="l" for="e_title">Form title *</label><input id="e_title" maxlength="120" value="${esc(f?.title || '')}" placeholder="For example: Line safety audit"></div>
+      <div class="full"><label class="l" for="e_grp">Group (tab on the Audit page)</label><input id="e_grp" maxlength="40" list="egList" value="${esc(f?.group || '')}" placeholder="For example: Safety, Welding, Painting"><datalist id="egList">${[...new Set(forms.map((x) => clean(x.group)).filter(Boolean))].sort().map((g) => `<option value="${esc(g)}">`).join('')}</datalist></div>
       <div class="full"><label class="l" for="e_desc">Description (shown at the top of the form)</label><textarea id="e_desc" rows="2" maxlength="400">${esc(f?.description || '')}</textarea></div></div>
       <p class="hint" style="margin:10px 0">Every form starts with Department and Line (with an “Other” option to type another area). Then the auditor answers each audit point below: meets criteria, does not meet, or not applicable. A remark is required when the point does not meet the criteria.</p>
       <div id="pts"></div>
@@ -201,7 +202,7 @@ export async function renderAuditAdmin(panel, ctx) {
       const pts = clean2.map((p, i) => ({ id: old.find((o) => o.point === p.point)?.id || `p${Date.now().toString(36)}${i}`, ...p }));
       ev.currentTarget.disabled = true;
       try {
-        const data = { title, description: clean($('e_desc').value), points: pts, active: $('e_act').checked };
+        const data = { title, group: clean($('e_grp').value).slice(0, 40), description: clean($('e_desc').value), points: pts, active: $('e_act').checked };
         await saveAuditForm(f?.id || null, data); await reload(); drawList(); toast('Form saved.');
       } catch (e) { err.textContent = friendlyError(e); ev.currentTarget.disabled = false; }
     };
