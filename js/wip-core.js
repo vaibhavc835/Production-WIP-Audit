@@ -67,7 +67,7 @@ export const NAV = [
   { key: 'multiskilling', label: 'Multiskilling',  icon: 'users',    href: null },
   { key: 'shift',         label: 'Shift Schedule', icon: 'calendar', href: null },
   { key: 'audit',         label: 'Audit',          icon: 'clipboard', href: 'audit.html' },
-  { key: 'inspection',    label: 'Inspection',     icon: 'search',   href: null },
+  { key: 'inspection',    label: 'Inspection & DPR', icon: 'search', href: 'inspection.html' },
   { key: 'psm',           label: 'PSM',            icon: 'shield',   href: null },
   { key: 'm5',            label: '5M',             icon: 'layers',   href: null },
   { sep: true },
@@ -1366,3 +1366,79 @@ export function impRole(i, uid, today = dayStr(), now = Date.now()) {
 }
 // Lead time: days from the idea date to the completion date
 export const impLeadDays = (i) => (i.completedDay ? daysBetween(i.createdDay, i.completedDay) : null);
+
+
+/* =====================================================================
+   Inspection & DPR: forms (with revisions), units tracked by serial / temporary number,
+   filled records (sheets, shift reports, per-unit sheets) and one entry per saved stage
+   ===================================================================== */
+const slugId = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+export const inspUnitId = (kind, no) => slugId(kind + '-' + no);
+const fromSnap = (s) => s.docs.map((d) => ({ id: d.id, ...d.data() }));
+export async function listInspForms() {
+  return fromSnap(await getDocs(collection(db, 'inspForms'))).sort((a, b) => String(a.group || '').localeCompare(String(b.group || '')) || String(a.title).localeCompare(String(b.title)));
+}
+// A revision: rev goes up by one, the change is written to revLog and a copy of the form is kept in inspFormRevs (old records open with the form as it was).
+export async function saveInspForm(id, data, { change = '', by = '', revise = false } = {}) {
+  const ref = id ? doc(db, 'inspForms', id) : doc(collection(db, 'inspForms'));
+  let prev = null;
+  if (id) { const sn = await getDoc(ref); prev = sn.exists() ? sn.data() : null; }
+  const rev = prev ? (revise ? (Number(prev.rev) || 0) + 1 : (Number(prev.rev) || 0)) : (Number(data.rev) || 0);
+  const revLog = Array.isArray(prev?.revLog) ? prev.revLog.slice() : [];
+  if (!prev) revLog.push({ rev, atMs: Date.now(), by, change: change || 'First issue' });
+  else if (revise) revLog.push({ rev, atMs: Date.now(), by, change: change || 'Revised' });
+  const clean = JSON.parse(JSON.stringify({ ...data, rev, revLog }));
+  delete clean.id;
+  await setDoc(ref, { ...clean, updatedAt: serverTimestamp(), updatedMs: Date.now() }, { merge: false });
+  const { revLog: _rl, ...snap } = clean;
+  await setDoc(doc(db, 'inspFormRevs', `${ref.id}__r${rev}`), { formId: ref.id, rev, snapshot: snap, change: change || '', by, atMs: Date.now() });
+  return { id: ref.id, rev };
+}
+export async function deleteInspForm(id) { await deleteDoc(doc(db, 'inspForms', id)); }
+export async function getInspRev(formId, rev) {
+  const sn = await getDoc(doc(db, 'inspFormRevs', `${formId}__r${rev}`));
+  return sn.exists() ? { id: formId, ...sn.data().snapshot, rev } : null;
+}
+export async function listInspRevs(formId) {
+  const s = await getDocs(query(collection(db, 'inspFormRevs'), where('formId', '==', formId)));
+  return fromSnap(s).sort((a, b) => b.rev - a.rev);
+}
+export async function getInspSetup() {
+  try { const sn = await getDoc(doc(db, 'config', 'inspectionSetup')); return sn.exists() ? sn.data() : {}; } catch { return {}; }
+}
+export async function saveInspSetup(patch) { await setDoc(doc(db, 'config', 'inspectionSetup'), { ...patch, updatedAt: serverTimestamp() }, { merge: true }); }
+
+export async function listInspUnits(max = 400) {
+  const s = await getDocs(query(collection(db, 'inspUnits'), orderBy('lastAtMs', 'desc'), limit(max)));
+  return fromSnap(s);
+}
+export async function getInspUnit(id) { const sn = await getDoc(doc(db, 'inspUnits', id)); return sn.exists() ? { id, ...sn.data() } : null; }
+export async function saveInspUnit(id, data) { await setDoc(doc(db, 'inspUnits', id), { ...data, updatedAt: serverTimestamp() }, { merge: true }); return id; }
+
+export async function getInspRecord(id) { const sn = await getDoc(doc(db, 'inspRecords', id)); return sn.exists() ? { id, ...sn.data() } : null; }
+export async function saveInspRecord(id, data) {
+  const ref = id ? doc(db, 'inspRecords', id) : doc(collection(db, 'inspRecords'));
+  await setDoc(ref, JSON.parse(JSON.stringify({ ...data, updatedMs: Date.now() })), { merge: true });
+  return ref.id;
+}
+// filter: one of { byUid, verifierUid, unitId, formId } or none (latest `max`)
+export async function listInspRecords({ byUid, verifierUid, unitId, formId, max = 300 } = {}) {
+  const c = collection(db, 'inspRecords');
+  let q;
+  if (byUid) q = query(c, where('byUid', '==', byUid));
+  else if (verifierUid) q = query(c, where('verifierUids', 'array-contains', verifierUid));
+  else if (unitId) q = query(c, where('unitId', '==', unitId));
+  else if (formId) q = query(c, where('formId', '==', formId));
+  else q = query(c, orderBy('updatedMs', 'desc'), limit(max));
+  return fromSnap(await getDocs(q)).sort((a, b) => (b.updatedMs || 0) - (a.updatedMs || 0)).slice(0, max);
+}
+export async function addInspEntries(list) {
+  const b = writeBatch(db);
+  list.forEach((e) => b.set(doc(collection(db, 'inspEntries')), JSON.parse(JSON.stringify({ ...e, byUid: auth.currentUser.uid }))));
+  await b.commit();
+}
+export async function listInspEntries({ sinceMs = 0, unitId = '' } = {}) {
+  const c = collection(db, 'inspEntries');
+  const q = unitId ? query(c, where('unitId', '==', unitId)) : query(c, where('atMs', '>=', sinceMs));
+  return fromSnap(await getDocs(q)).sort((a, b) => a.atMs - b.atMs);
+}
