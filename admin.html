@@ -93,6 +93,7 @@
       <button type="button" class="tile" data-t="issuesetup"><span class="ico">${icon('alert')}</span><span><b>Issue Setup</b><small>Masters, lead time, fields</small></span></button>
       <button type="button" class="tile" data-t="improvementsetup"><span class="ico">${icon('trend')}</span><span><b>Improvement Setup</b><small>Lines, codes, stations, users</small></span></button>
       <button type="button" class="tile" data-t="auditforms"><span class="ico">${icon('clipboard')}</span><span><b>Audit Forms</b><small>Create audit checklists</small></span></button>
+      <button type="button" class="tile" data-t="inspection"><span class="ico">${icon('search')}</span><span><b>Inspection</b><small>Sheets, DPR, sign-off, revisions</small></span></button>
       <button type="button" class="tile" data-t="database"><span class="ico">${icon('db')}</span><span><b>Database</b><small>Download all, delete trial data</small></span></button>
       <button type="button" class="tile" data-t="message"><span class="ico">${icon('msg')}</span><span><b>Admin Message</b><small>Shown on Home</small></span></button>
     </div>
@@ -109,9 +110,9 @@
   main.querySelectorAll('#tabs .tile').forEach((t) => { t.onclick = () => { location.hash = t.dataset.t; }; });
   const route = () => {
     const h = location.hash.replace('#', '');
-    state.tab = ['users', 'inventory', 'master', 'history', 'issuesetup', 'improvementsetup', 'auditforms', 'database', 'message'].includes(h) ? h : 'users';
+    state.tab = ['users', 'inventory', 'master', 'history', 'issuesetup', 'improvementsetup', 'auditforms', 'inspection', 'database', 'message'].includes(h) ? h : 'users';
     updateTiles();
-    ({ users: renderUsers, inventory: renderInventory, master: renderMasterTab, history: renderHistory, issuesetup: renderIssueSetupTab, improvementsetup: renderImpSetupTab, auditforms: renderAuditTab, database: renderDatabaseTab, message: renderMessage })[state.tab]();
+    ({ users: renderUsers, inventory: renderInventory, master: renderMasterTab, history: renderHistory, issuesetup: renderIssueSetupTab, improvementsetup: renderImpSetupTab, auditforms: renderAuditTab, inspection: renderInspectionTab, database: renderDatabaseTab, message: renderMessage })[state.tab]();
   };
   window.addEventListener('hashchange', route);
 
@@ -1438,6 +1439,15 @@
       const m = await import('./js/audit-admin.js');
       if (state.tab !== 'auditforms') return;
       await m.renderAuditAdmin(panel, ctx);
+    } catch (e) { panel.innerHTML = errorBox(e); }
+  }
+
+  async function renderInspectionTab() {
+    panel.innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      const m = await import('./js/insp-admin.js');
+      if (state.tab !== 'inspection') return;
+      await m.renderInspectionAdmin(panel, ctx);
     } catch (e) { panel.innerHTML = errorBox(e); }
   }
 
