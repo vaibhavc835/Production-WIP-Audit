@@ -52,6 +52,7 @@ export async function renderInspectionAdmin(panel, ctx) {
     panel.innerHTML = `<div class="iad ix"><div class="toolbar"><span class="hint">Sheets you make here appear on the Inspection &amp; DPR page for the right people.</span><span style="flex:1"></span>
       <button type="button" class="btn btn-ghost" id="bSetup">Lists (defects, welders, models)</button>
       <button type="button" class="btn btn-ghost" id="bSeed">Load starter sheets</button>
+      <button type="button" class="btn btn-ghost" id="bImp">Import</button>
       <button type="button" class="btn btn-primary" id="bNew">${icon('plus')}<span>New sheet</span></button></div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sheet</th><th>Group</th><th>Kind</th><th>Department / line</th><th>Rev</th><th>Status</th><th></th></tr></thead><tbody>
       ${forms.map((f) => `<tr><td data-label="Sheet"><b>${esc(f.title)}</b><br><small style="color:var(--muted)">${esc(f.docNo || '')}</small></td><td data-label="Group">${esc(f.group || '')}</td><td data-label="Kind">${esc(MODES[f.mode]?.short || '')}</td>
@@ -66,6 +67,7 @@ export async function renderInspectionAdmin(panel, ctx) {
     panel.querySelector('#bNew').onclick = () => edit(null);
     panel.querySelector('#bSetup').onclick = openSetup;
     panel.querySelector('#bSeed').onclick = loadSeed;
+    panel.querySelector('#bImp').onclick = () => edit(null, false, 'import');
     panel.querySelectorAll('[data-e]').forEach((b) => { b.onclick = () => edit(find(b.dataset.e)); });
     panel.querySelectorAll('[data-c]').forEach((b) => { b.onclick = () => { const f = JSON.parse(JSON.stringify(find(b.dataset.c))); delete f.id; delete f.revLog; f.title += ' (copy)'; f.rev = 0; edit(f, true); }; });
     panel.querySelectorAll('[data-t]').forEach((b) => { b.onclick = async () => { const f = find(b.dataset.t); try { await saveInspForm(f.id, { ...f, active: f.active === false }, { by: ctx.name }); await load(); drawList(); } catch (e) { fail(e); } }; });
@@ -114,27 +116,27 @@ export async function renderInspectionAdmin(panel, ctx) {
   }
 
   /* ---------- editor ---------- */
-  function edit(src, asNew = false) {
+  function edit(src, asNew = false, startTab = 'basics') {
     const isNew = !src || asNew;
     const F = JSON.parse(JSON.stringify(src || blankForm()));
     F.access = { minFillLevel: 0, viewDepts: [], qualitySeesAll: true, ...(F.access || {}) };
     F.notify = { supervisor: true, quality: false, ...(F.notify || {}) };
     F.header = { model: true, line: true, shift: true, ...(F.header || {}) };
     F.lines = F.lines || []; F.models = F.models || []; F.signoffs = F.signoffs || [];
-    let tab = 'basics', secId = F.sections[0]?.id, open = new Set(), revise = !isNew, change = '';
+    let tab = startTab, secId = F.sections[0]?.id, open = new Set(), revise = !isNew, change = '';
     const groups = [...new Set(forms.map((f) => f.group).filter(Boolean))];
     const sec = () => F.sections.find((s) => s.id === secId) || F.sections[0];
 
     function draw() {
       panel.innerHTML = `<div class="iad ix"><div class="toolbar"><button type="button" class="btn btn-ghost" id="eBack">← Sheets</button><h3 style="margin:0">${isNew ? 'New sheet' : esc(src.title)}</h3><span style="flex:1"></span>
         <button type="button" class="btn btn-ghost" id="ePrev">Preview</button><button type="button" class="btn btn-primary" id="eSave">Save</button></div>
-        <div class="tabsb" role="tablist">${[['basics', 'Basics'], ['fields', 'Sections & fields'], ['people', 'Sign-off & who sees it'], ['rev', 'Revisions']].map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
+        <div class="tabsb" role="tablist">${[['basics', 'Basics'], ['fields', 'Sections & fields'], ['people', 'Sign-off & who sees it'], ['import', 'Import'], ['rev', 'Revisions']].map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>
         <div id="ebody"></div></div>`;
       panel.querySelector('#eBack').onclick = async () => { if (await confirmBox({ title: 'Leave without saving?', message: 'Changes on this page are not saved yet.', okLabel: 'Leave', danger: true })) drawList(); };
       panel.querySelector('#eSave').onclick = save;
       panel.querySelector('#ePrev').onclick = preview;
       panel.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; draw(); }; });
-      ({ basics, fields, people, rev })[tab](panel.querySelector('#ebody'));
+      ({ basics, fields, people, rev, import: importTab })[tab](panel.querySelector('#ebody'));
     }
     const bindInputs = (host) => {
       host.querySelectorAll('[data-m]').forEach((el) => {
@@ -143,6 +145,12 @@ export async function renderInspectionAdmin(panel, ctx) {
         el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => { set(); if (el.dataset.redraw) draw(); });
       });
     };
+
+    /* import */
+    async function importTab(h) {
+      const { renderImport } = await import('./insp-import.js');
+      renderImport(h, { F, onAdded: (n) => { secId = F.sections[F.sections.length - 1].id; tab = 'fields'; draw(); toast(`${n} section${n === 1 ? '' : 's'} added. Check them below, then Save.`); } });
+    }
 
     /* basics */
     function basics(h) {
