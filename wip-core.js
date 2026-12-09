@@ -49,7 +49,7 @@ export function hasPage(profile, key) {
 export const DEPARTMENTS = ['All', 'Fabrication', 'Cutting Shop', 'Paint Shop', 'Assembly', 'Quality'];
 
 export const DEFAULT_ADMIN_MESSAGE =
-`This is the real-time monitoring system developed for HD Construction Equipment Pvt. Ltd.
+`This is the real-time monitoring system developed for XX Construction Equipment Pvt. Ltd.
 
 Only authorized persons can access this data.
 
